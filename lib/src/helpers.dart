@@ -38,9 +38,7 @@ Future<void> _deleteTemporaryArchive(File file) async {
 }
 
 Future<File> _snapshotDesktopArchive(XFile file) async {
-  final directory = await Directory.systemTemp.createTemp(
-    'file_kit_snapshot_',
-  );
+  final directory = await Directory.systemTemp.createTemp('file_kit_snapshot_');
   final archive = File(p.join(directory.path, p.basename(file.path)));
   try {
     await file.saveTo(archive.path);

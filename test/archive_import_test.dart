@@ -36,9 +36,7 @@ void main() {
   );
 
   test('imports selected empty folders without replacing a file', () async {
-    final directory = await Directory.systemTemp.createTemp(
-      'file_kit_empty_',
-    );
+    final directory = await Directory.systemTemp.createTemp('file_kit_empty_');
     try {
       final root = await Directory(p.join(directory.path, 'project')).create();
       final archive = Archive()..addFile(ArchiveFile.directory('empty/sub'));

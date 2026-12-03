@@ -190,9 +190,7 @@ void main() {
   test(
     'linked entries are visible to XDirectory and excluded from a workspace archive',
     () async {
-      final temp = await Directory.systemTemp.createTemp(
-        'file_kit_link_test_',
-      );
+      final temp = await Directory.systemTemp.createTemp('file_kit_link_test_');
       addTearDown(() => temp.delete(recursive: true));
       final outside = await File(
         '${temp.path}/outside.txt',

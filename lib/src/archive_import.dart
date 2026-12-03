@@ -328,9 +328,7 @@ Future<int> importResourceArchive({
   required Set<String> confirmedConflicts,
 }) async {
   if (isDocumentTree(projectPath)) {
-    final stage = await Directory.systemTemp.createTemp(
-      'file_kit_tree_zip_',
-    );
+    final stage = await Directory.systemTemp.createTemp('file_kit_tree_zip_');
     try {
       await Isolate.run(
         () => _importResourceArchive(

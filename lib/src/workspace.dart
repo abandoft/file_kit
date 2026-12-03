@@ -291,9 +291,7 @@ Future<File> exportDirectory(
   return Isolate.run(() async {
     final canonical = checkedProjectTarget(root, '');
     final directory = Directory(checkedProjectTarget(canonical, relativePath));
-    final staging = await Directory.systemTemp.createTemp(
-      'file_kit_export_',
-    );
+    final staging = await Directory.systemTemp.createTemp('file_kit_export_');
     final archive = File(p.join(staging.path, 'export.zip'));
     final encoder = ZipFileEncoder();
     try {

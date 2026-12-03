@@ -64,9 +64,7 @@ class _DemoState extends State<Demo> {
                   );
                   if (location == null) return 'Canceled';
                   final file = XFile.fromData(
-                    Uint8List.fromList(
-                      utf8.encode('Hello from file_kit!\n'),
-                    ),
+                    Uint8List.fromList(utf8.encode('Hello from file_kit!\n')),
                   );
                   await file.saveTo(location.path);
                   return location.path;
