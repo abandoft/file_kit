@@ -5,6 +5,7 @@ import 'errors.dart';
 import 'file_web.dart';
 import 'types.dart';
 
+/// Opens a browser file input, translating its change, error or cancellation events.
 Future<List<XFile>> open(Map<String, Object?> options, bool multiple) async {
   final input = web.HTMLInputElement()
     ..type = 'file'
@@ -69,11 +70,13 @@ Future<List<XFile>> open(Map<String, Object?> options, bool multiple) async {
   }
 }
 
-// Browsers intentionally do not expose OS directory paths. Same behavior as file_selector.
+/// Returns an empty selection because browsers do not expose native directory paths.
 Future<List<String>> directories(
   Map<String, Object?> options,
   bool multiple,
 ) async => [];
+
+/// Returns the suggested name for a later download, defaulting to `download`.
 Future<FileSaveLocation?> saveLocation(
   Map<String, Object?> options,
   List<XTypeGroup> groups,

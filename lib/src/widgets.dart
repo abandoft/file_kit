@@ -2,9 +2,11 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+/// Chooses the Chinese or English browser label for the current locale.
 String fileManagerText(BuildContext context, String zh, String en) =>
     Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
 
+/// Prompts for a child folder name and returns the entered text, or null on dismissal.
 Future<String?> askFolderName(
   BuildContext context, {
   String? cancelLabel,
@@ -34,13 +36,19 @@ Future<String?> askFolderName(
   );
 }
 
+/// Shows a file operation error with a retry action inside a dialog.
 class FileManagerFailure extends StatelessWidget {
+  /// Displays [error] and invokes [retry] when the user taps the refresh button.
   const FileManagerFailure({
     super.key,
     required this.error,
     required this.retry,
   });
+
+  /// The failure whose message can be selected and copied.
   final Object error;
+
+  /// Restarts the action that failed.
   final VoidCallback retry;
   @override
   Widget build(BuildContext context) => Padding(

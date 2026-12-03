@@ -6,10 +6,13 @@ import 'archive_import.dart' show checkedProjectTarget, safeZipPath;
 import 'channel.dart';
 import 'workspace_paths.dart';
 
+/// A child's display name, path relative to the workspace and readable resource.
 typedef WorkspaceChild = ({String name, String relativePath, XEntity resource});
 
+/// Whether a workspace is addressed by an Android content-provider URI.
 bool isDocumentTree(String path) => path.startsWith('content://');
 
+/// Lists the immediate visible children of [relative] in a local or document-tree root.
 Future<List<WorkspaceChild>> workspaceChildren(
   String root,
   String relative,
@@ -36,8 +39,12 @@ Future<List<WorkspaceChild>> workspaceChildren(
   return result;
 }
 
+/// Resolves workspace paths through Android document IDs, caching listings for a walk.
 class DocumentTree {
+  /// Creates a resolver for one picker-granted tree.
   DocumentTree(this.root);
+
+  /// The original tree URI used as the base for directory lookups.
   final String root;
   final _listings = <String, Map<String, Map>>{};
 
@@ -68,6 +75,7 @@ class DocumentTree {
     return _listings[parent] = entries;
   }
 
+  /// Resolves a workspace-relative directory path to its opaque provider URI.
   Future<String> directory(String relative) async {
     var uri = root;
     if (relative.isEmpty) return uri;
@@ -81,6 +89,7 @@ class DocumentTree {
     return uri;
   }
 
+  /// Lists [parent] by URI and attaches child paths beneath [relative].
   Future<List<WorkspaceChild>> children(String parent, String relative) async {
     final entries = await _entries(parent);
     return [
@@ -99,6 +108,7 @@ class DocumentTree {
     ];
   }
 
+  /// Traverses children below [relative], detecting repeated directory URIs.
   Stream<WorkspaceChild> walk(
     String relative, {
     required bool recursive,
@@ -123,6 +133,7 @@ class DocumentTree {
     }
   }
 
+  /// Creates a named child under the workspace-relative [parent] directory.
   Future<void> createFolder(String parent, String name) async {
     await fileKitInvoke<String>('createDocumentFolder', {
       'uri': await directory(parent),
@@ -130,6 +141,7 @@ class DocumentTree {
     });
   }
 
+  /// Returns existing files in [paths] and fails if a directory blocks a destination.
   Future<List<String>> conflicts(String target, Iterable<String> paths) async {
     final destination = await directory(target);
     final collisions = <String>[];
@@ -157,6 +169,7 @@ class DocumentTree {
     return collisions;
   }
 
+  /// Installs files from a local staging directory, honoring the confirmed overwrites.
   Future<int> install(
     String target,
     Directory stage,

@@ -1,0 +1,5 @@
+dartdoc:
+  errors:
+    - ambiguous-doc-reference
+    - unresolved-doc-reference
+    - broken-link

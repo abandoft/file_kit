@@ -3,6 +3,7 @@ import 'channel.dart';
 import 'file_io.dart' as storage;
 import 'types.dart';
 
+/// Runs the native picker and gives each result the appropriate resource owner.
 Future<List<XFile>> open(Map<String, Object?> options, bool multiple) async {
   _validateFilters(options);
   final result = await fileKitInvoke<List<Object?>>('openFiles', {
@@ -90,6 +91,7 @@ class _PickedScopedFile extends ScopedStorageXFile {
   }
 }
 
+/// Requests native directory paths or tree URIs. Cancellation yields an empty list.
 Future<List<String>> directories(
   Map<String, Object?> options,
   bool multiple,
@@ -101,6 +103,7 @@ Future<List<String>> directories(
   return (result ?? []).cast<String>();
 }
 
+/// Converts the native path and optional filter index into a save destination.
 Future<FileSaveLocation?> saveLocation(
   Map<String, Object?> options,
   List<XTypeGroup> groups,

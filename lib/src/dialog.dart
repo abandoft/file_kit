@@ -21,7 +21,12 @@ part 'directory_picker.dart';
 part 'file_picker.dart';
 part 'helpers.dart';
 
+/// A workspace browser for navigating folders, creating directories and transferring files.
+///
+/// Present it with [showDialog]. The browser opens at the root of [project]
+/// and uses [session] for workspace operations.
 class FileManagerDialog extends StatefulWidget {
+  /// Creates a browser for [project] using the supplied session and UI strings.
   const FileManagerDialog({
     super.key,
     required this.session,
@@ -29,10 +34,16 @@ class FileManagerDialog extends StatefulWidget {
     required this.strings,
   });
 
+  /// The session that runs file operations and notifies the host of changes.
   final FileManagerSession session;
+
+  /// The workspace displayed when the dialog opens.
   final FileWorkspace project;
+
+  /// Labels and message formatters for the workspace browser.
   final FileManagerStrings strings;
 
+  /// Creates state for the current folder and its listing.
   @override
   State<FileManagerDialog> createState() => _FileManagerDialogState();
 }

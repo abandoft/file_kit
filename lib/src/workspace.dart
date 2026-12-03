@@ -7,23 +7,40 @@ import 'archive_import.dart';
 import 'workspace_paths.dart';
 import 'workspace_tree.dart';
 
+/// A named root for browsing, importing and exporting files on native platforms.
+///
+/// A workspace can refer to an app directory, a user-selected folder or an
+/// Android document tree. Use paths relative to this root in session methods.
 class FileWorkspace {
+  /// Identifies the [path] with a stable [id] and a user-facing [name].
   const FileWorkspace({
     required this.id,
     required this.name,
     required this.path,
   });
+
+  /// The stable identifier used to match this root in a [FileManagerSession].
   final String id;
+
+  /// The name displayed in the workspace chooser.
   final String name;
+
+  /// The native directory path or complete Android `content://` tree URI.
   final String path;
 }
 
+/// Runs a session operation under a host-provided lock or task scheduler.
+///
+/// Call the supplied operation and forward its result or error to the session.
 typedef FileOperationRunner =
     Future<T> Function<T>(Future<T> Function() operation);
 
-/// App-independent UI session. The host may integrate its own operation lock and
-/// persist project metadata via onChanged; the plugin knows no database/auth types.
+/// Connects a workspace browser to its roots and the host application's operations.
+///
+/// A session accepts one [runOperation] at a time. Use [onChanged] to refresh
+/// application state after an import or directory creation.
 class FileManagerSession {
+  /// Creates a session for [roots], with optional host callbacks and a display prefix.
   FileManagerSession({
     required this.roots,
     this.onChanged,
@@ -31,19 +48,36 @@ class FileManagerSession {
     this.isBusy,
     this.displayRoot = '/',
   });
+
+  /// The workspaces available in the destination chooser, in display order.
   final List<FileWorkspace> roots;
+
+  /// Called with the affected root after a change. Its future is awaited.
   final Future<void> Function(FileWorkspace root)? onChanged;
+
+  /// Optional host wrapper around operations started with [runOperation].
   final FileOperationRunner? runner;
+
+  /// Optional host check for operations already in progress outside this session.
   final bool Function()? isBusy;
 
-  /// Prefix used in the browser, for example `/` or `res://`.
+  /// Prefix shown in the browser, for example `/` or `res://`.
   final String displayRoot;
+
+  /// Joins [displayRoot] and a root-relative path for display in the UI.
   String displayPath(String relativePath) =>
       relativePath.isEmpty || displayRoot.isEmpty || displayRoot.endsWith('/')
       ? '$displayRoot$relativePath'
       : '$displayRoot/$relativePath';
   bool _running = false;
+
+  /// Whether a session operation is running or the host's [isBusy] returns true.
   bool get busy => _running || (isBusy?.call() ?? false);
+
+  /// Passes [action] to [runner], or runs it directly, and returns its result.
+  ///
+  /// Throws [StateError] if the session is already [busy]. The session accepts
+  /// new work after the action completes, including when it throws.
   Future<T> runOperation<T>(Future<T> Function() action) async {
     if (busy) throw StateError('Another file operation is running');
     _running = true;
@@ -54,9 +88,13 @@ class FileManagerSession {
     }
   }
 
+  /// Notifies [onChanged] about [root]. Call after a change made outside the UI.
   Future<void> changed(FileWorkspace root) async => onChanged?.call(root);
 
-  /// Creates one child directory and notifies the host after it is on disk.
+  /// Creates one child directory and notifies the host when creation succeeds.
+  ///
+  /// [parentRelativePath] is empty for the workspace root. [name] must be a
+  /// single portable filename. The operation fails if the name is already used.
   Future<void> createDirectory(
     FileWorkspace root, {
     required String parentRelativePath,
@@ -85,6 +123,10 @@ class FileManagerSession {
     await changed(root);
   });
 
+  /// Lists directories under [parentRelativePath], starting with the parent itself.
+  ///
+  /// Descendants are sorted by root-relative path. [recursive] defaults to
+  /// true. Set it to false for the parent and its immediate subdirectories.
   Future<List<WorkspaceDirectoryEntry>> listProjectDirectories(
     FileWorkspace root, {
     String parentRelativePath = '',
@@ -150,6 +192,11 @@ class FileManagerSession {
     return [result.first, ...children];
   }
 
+  /// Lists files recursively under [relativePath], sorted by root-relative path.
+  ///
+  /// An empty path scans the whole workspace. Read entries through
+  /// [WorkspaceFileEntry.resource] to support local files and document trees.
+  /// Local symlinks and import-recovery directories are skipped.
   Future<List<WorkspaceFileEntry>> listProjectFiles(
     FileWorkspace root, {
     required String relativePath,
@@ -183,6 +230,11 @@ class FileManagerSession {
     return result..sort((a, b) => a.relativePath.compareTo(b.relativePath));
   }
 
+  /// Exports [relativePath] to a ZIP inside a new temporary directory.
+  ///
+  /// An empty path includes the whole workspace under [FileWorkspace.name].
+  /// Otherwise the top-level ZIP folder uses the selected directory's name.
+  /// Delete the returned file and its temporary parent when finished.
   Future<File> createProjectDirectoryArchive(
     FileWorkspace root, {
     required String relativePath,
@@ -198,6 +250,15 @@ String _relative(String path, String root) =>
 bool _private(String path, String root) =>
     _relative(path, root).split('/').any(isImportStagingName);
 
+/// Archives a directory beneath [root] and returns the temporary ZIP file.
+///
+/// [root] can be a local directory or an Android document tree URI.
+/// [relativePath] is empty for the whole root. A non-null [name] wraps the
+/// entries in a top-level ZIP folder. With a null name the entries start at
+/// the archive root. Empty directories are preserved. Local symlinks and
+/// import-recovery directories are skipped.
+///
+/// The caller owns the returned file and its temporary parent directory.
 Future<File> exportDirectory(
   String root,
   String relativePath,
@@ -273,6 +334,7 @@ Future<File> exportDirectory(
   });
 }
 
+/// Resolves portable single-component filenames and rejects case-insensitive duplicates.
 Future<List<String>> workspaceImportNames(List<XFile> files) async {
   final names = [
     for (final file in files) safeZipPath(await file.name() ?? ''),
@@ -284,7 +346,13 @@ Future<List<String>> workspaceImportNames(List<XFile> files) async {
   return names;
 }
 
-/// Transactional multi-file import. Never replaces a directory or follows a link.
+/// Imports [files] into the [target] directory of a workspace and returns the count.
+///
+/// [root] can be a local directory or an Android document tree URI. [target]
+/// is relative to it, with the empty string denoting its root. Each source
+/// must have a unique, portable filename. Pass the filenames the user agreed
+/// to overwrite in [confirmedConflicts]. An unconfirmed conflict stops the
+/// import. The caller retains ownership of all source handles.
 Future<int> importFilesIntoWorkspace({
   required String root,
   required String target,
@@ -374,29 +442,41 @@ Future<int> importFilesIntoWorkspace({
   }
 }
 
+/// A directory listed by a session, with a path relative to its workspace.
 class WorkspaceDirectoryEntry {
+  /// Creates an entry for a local [directory] with its display [name] and [relativePath].
   const WorkspaceDirectoryEntry({
     required this.name,
     required this.relativePath,
     required Directory directory,
   }) : _directory = directory,
        _document = null;
+
+  /// Creates an entry backed by a provider directory. Access it through [resource].
   const WorkspaceDirectoryEntry.document(
     this.name,
     this.relativePath,
     XDirectory directory,
   ) : _document = directory,
       _directory = null;
+
+  /// Creates the root entry for [directory], with display name `res://` and an empty path.
   factory WorkspaceDirectoryEntry.root(Directory directory) =>
       WorkspaceDirectoryEntry(
         name: 'res://',
         relativePath: '',
         directory: directory,
       );
+
+  /// The display name of this directory.
   final String name;
+
+  /// Its slash-separated path from the workspace root, or empty for the root.
   final String relativePath;
   final Directory? _directory;
   final XDirectory? _document;
+
+  /// The local directory. A document-backed entry throws [UnsupportedError].
   Directory get directory =>
       _directory ??
       (throw UnsupportedError('Use resource for a document directory'));
@@ -404,31 +484,47 @@ class WorkspaceDirectoryEntry {
   /// The directory handle for both a local path and an Android document tree.
   XDirectory get resource =>
       _document ?? XDirectory.fileSystem(path: directory.path);
+
+  /// Whether this entry represents the workspace itself.
   bool get isRoot => relativePath.isEmpty;
+
+  /// The display form `res://` followed by [relativePath].
   String get resourcePath => 'res://$relativePath';
 }
 
+/// A file listed by a session. Read [resource] on any supported native platform.
 class WorkspaceFileEntry {
+  /// Creates an entry for a local [file] with its display [name] and [relativePath].
   const WorkspaceFileEntry({
     required this.name,
     required this.relativePath,
     required File file,
   }) : _file = file,
        _document = null;
+
+  /// Creates an entry backed by a file handle from a document provider.
   const WorkspaceFileEntry.document(
     this.name,
     this.relativePath,
     XFile resource,
   ) : _document = resource,
       _file = null;
+
+  /// The filename displayed in the workspace browser.
   final String name;
+
+  /// The slash-separated path to the file from the workspace root.
   final String relativePath;
   final File? _file;
   final XFile? _document;
+
+  /// The local file. A document-backed entry throws [UnsupportedError].
   File get file =>
       _file ?? (throw UnsupportedError('Use resource for a document file'));
 
   /// The readable file in the workspace, including documents with opaque URIs.
   XFile get resource => _document ?? XFile.fileSystem(path: file.path);
+
+  /// The display form `res://` followed by [relativePath].
   String get resourcePath => 'res://$relativePath';
 }

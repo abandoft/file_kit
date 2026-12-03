@@ -7,12 +7,23 @@ import 'package:path/path.dart' as p;
 import 'workspace_paths.dart';
 import 'workspace_tree.dart';
 
+/// Maximum input ZIP size, in bytes, accepted for inspection or import.
 const maxResourceZipBytes = 3600 * 1024 * 1024;
+
+/// Maximum uncompressed size of a single ZIP entry, in bytes.
 const maxResourceEntryBytes = 3600 * 1024 * 1024;
+
+/// Maximum combined uncompressed size, in bytes, across all entries in a ZIP.
 const maxResourceExtractedBytes = 5000 * 1024 * 1024;
+
+/// Maximum number of central-directory entries, including directory entries.
 const maxResourceArchiveEntries = 50000;
 
-/// Portable names: reject traversal, drive/UNC/ADS paths and Windows aliases on every OS.
+/// Returns [raw] as a portable, slash-separated relative archive path.
+///
+/// Converts backslashes and removes a trailing directory separator. Throws
+/// [FormatException] for an empty path, traversal, absolute paths or names
+/// that would be unsafe or ambiguous on a supported filesystem.
 String safeZipPath(String raw) {
   final value = raw.replaceAll('\\', '/').replaceFirst(RegExp(r'/$'), '');
   if (value.isEmpty || value.startsWith('/') || value.length > 1024) {
@@ -35,10 +46,18 @@ String safeZipPath(String raw) {
   return value;
 }
 
+/// Metadata for one ZIP entry from [inspectResourceArchive].
 class ZipItem {
+  /// Describes an entry at [path] with its kind and uncompressed byte count.
   const ZipItem(this.path, this.directory, this.bytes);
+
+  /// The normalized path from the archive root, using forward slashes.
   final String path;
+
+  /// Whether the entry explicitly represents a directory.
   final bool directory;
+
+  /// The uncompressed size recorded in the ZIP directory, in bytes.
   final int bytes;
 }
 
@@ -97,8 +116,12 @@ List<ZipItem> _validatedDirectory(ZipDirectory directory, int archiveSize) {
   return result;
 }
 
-/// [verifyContents] also streams every entry through size/CRC validation without
-/// extracting files or retaining their decompressed contents in memory.
+/// Reads the ZIP directory from [file] and returns its entries in archive order.
+///
+/// By default this checks names, entry types and declared sizes. With
+/// [verifyContents], it also streams every entry and checks its size and CRC.
+/// Invalid, encrypted, ambiguous or oversized archives throw [FormatException].
+/// Inspection runs in a separate isolate and creates no extracted files.
 Future<List<ZipItem>> inspectResourceArchive(
   File file, {
   bool verifyContents = false,
@@ -122,7 +145,15 @@ Future<List<ZipItem>> inspectResourceArchive(
   }
 });
 
-/// Selected sibling names retain their own directory, but drop the browsed ZIP prefix.
+/// Maps selected file paths in the ZIP to paths relative to the import destination.
+///
+/// [prefix] is the folder being browsed, or empty for the archive root.
+/// [selected] contains the full paths of its selected immediate children.
+/// Selecting a directory includes its files recursively. For example, choosing
+/// `starter/docs` under `starter` maps `starter/docs/a.md` to `docs/a.md`.
+/// It is valid for a selection containing only empty directories to map no files.
+/// Throws [FormatException] for an empty selection, a selection outside the
+/// current folder, or a selection that matches no entries.
 Map<String, String> selectedArchivePaths(
   List<ZipItem> items,
   String prefix,
@@ -156,6 +187,10 @@ Map<String, String> selectedArchivePaths(
   return result;
 }
 
+/// Collects explicitly stored directories under [selected], relative to [prefix].
+///
+/// Use the same selection as [selectedArchivePaths] to retain empty folders.
+/// Parent directories implied only by file paths have no separate [ZipItem].
 Set<String> selectedArchiveDirectories(
   List<ZipItem> items,
   String prefix,
@@ -171,6 +206,12 @@ Set<String> selectedArchiveDirectories(
       ),
 };
 
+/// Resolves a local [relativePath] beneath an existing directory [rootPath].
+///
+/// Returns the canonical root for an empty path. Descendants may be new.
+/// Unsafe path syntax throws [FormatException]. An unavailable or linked root,
+/// a symlink in the target path, or a reserved recovery directory throws
+/// [FileSystemException].
 String checkedProjectTarget(String rootPath, String relativePath) {
   final root = Directory(rootPath).absolute;
   if (!root.existsSync() ||
@@ -204,6 +245,12 @@ String checkedProjectTarget(String rootPath, String relativePath) {
   return target;
 }
 
+/// Lists destination files an import would overwrite, relative to [targetRelativePath].
+///
+/// [projectPath] is a local root or Android document tree URI. Supply the
+/// source-to-destination [paths] returned by [selectedArchivePaths]. Only the
+/// destination values are checked. Show the result to the user before passing
+/// approved names to [importResourceArchive].
 Future<List<String>> resourceImportConflicts({
   required String projectPath,
   required String targetRelativePath,
@@ -247,7 +294,31 @@ List<String> _importConflicts(
   return conflicts;
 }
 
-/// Staging and backups share the project filesystem. A failed extraction never modifies it.
+/// Imports selected ZIP entries and returns the number of files written.
+///
+/// [archive] is a local ZIP. [prefix] and [selected] follow
+/// [selectedArchivePaths]. [projectPath] accepts a local root or an Android
+/// document tree. [targetRelativePath] is the destination folder within it.
+/// Empty selected directories are created but contribute zero to the count.
+///
+/// Pass only the target-relative filenames approved by the user in
+/// [confirmedConflicts]. Entries are staged and checked before installation.
+/// An unapproved overwrite fails. On local filesystems an installation failure
+/// triggers rollback. If rollback fails, the exception identifies the retained
+/// recovery directory.
+///
+/// This example imports `assets/icons` into `media/icons` and refuses overwrites.
+///
+/// ```dart
+/// Future<int> importIcons(File zip, String root) => importResourceArchive(
+///   archive: zip,
+///   projectPath: root,
+///   targetRelativePath: 'media',
+///   prefix: 'assets',
+///   selected: {'assets/icons'},
+///   confirmedConflicts: {},
+/// );
+/// ```
 Future<int> importResourceArchive({
   required File archive,
   required String projectPath,

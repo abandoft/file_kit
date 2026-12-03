@@ -1,6 +1,11 @@
 part of 'dialog.dart';
 
+/// Labels, prompts and result messages for [FileManagerDialog].
+///
+/// Use [FileManagerStrings.localized] for the built-in translations, or use
+/// the unnamed constructor to supply the host application's wording.
 class FileManagerStrings {
+  /// Uses Chinese when the locale of [context] has language code `zh`, otherwise English.
   factory FileManagerStrings.localized(BuildContext context) {
     String t(String zh, String en) => fileManagerText(context, zh, en);
     return FileManagerStrings(
@@ -44,6 +49,8 @@ class FileManagerStrings {
           t('目录已导出：$path', 'Folder exported: $path'),
     );
   }
+
+  /// Supplies the browser labels and functions that format counts and paths.
   const FileManagerStrings({
     required this.fileManagement,
     required this.projectFolder,
@@ -79,37 +86,100 @@ class FileManagerStrings {
     required this.exportDirectoryCompleted,
   });
 
+  /// Title of the workspace browser and its operation summaries.
   final String fileManagement;
+
+  /// Label above the current destination folder.
   final String projectFolder;
+
+  /// Button label for closing the workspace browser.
   final String close;
+
+  /// Button label for acknowledging a message or confirming a folder name.
   final String ok;
+
+  /// Button label for dismissing a pending selection or confirmation.
   final String cancel;
+
+  /// Action that opens the import menu.
   final String importAction;
+
+  /// Action that opens the export menu.
   final String exportAction;
+
+  /// Menu label for transferring individual files.
   final String file;
+
+  /// Menu label for importing from a ZIP archive.
   final String archive;
+
+  /// Menu label for exporting a folder.
   final String directory;
+
+  /// Title of the menu for choosing an import source.
   final String chooseImportType;
+
+  /// Title of the menu for choosing what to export.
   final String chooseExportType;
+
+  /// Title of the workspace folder chooser.
   final String selectProjectFolder;
+
+  /// Button label for accepting the displayed destination folder.
   final String useThisFolder;
+
+  /// Navigation label for moving up one directory.
   final String parentFolder;
+
+  /// Empty-state message for a directory with no subfolders.
   final String noChildFolders;
+
+  /// Confirmation label requested from the system picker when importing files.
   final String importFiles;
+
+  /// Confirmation label requested from the save picker for one file.
   final String exportFile;
+
+  /// Confirmation label requested when choosing a ZIP to import.
   final String importArchiveAndExtract;
+
+  /// Confirmation label requested when saving an exported folder as a ZIP.
   final String exportDirectory;
+
+  /// Title of the chooser for a workspace file to export.
   final String selectProjectFile;
+
+  /// Message shown when the selected folder has no files to export.
   final String noFilesToExport;
+
+  /// Heading for an error raised while accessing or modifying workspace files.
   final String cannotManageProjectFiles;
+
+  /// Title for confirming a directory import that merges existing content.
   final String importDirectoryMergeTitle;
+
+  /// Formats a merge confirmation with the destination, file count and overwrite count.
   final String Function(String target, int fileCount, int conflictCount)
   importDirectoryMergeMessage;
+
+  /// Button label for importing and overwriting the approved conflicts.
   final String mergeAndOverwrite;
+
+  /// Title of the overwrite prompt for an individual-file import.
   final String importFilesMergeTitle;
+
+  /// Formats the overwrite prompt using the number of conflicting files.
   final String Function(int conflictCount) importFilesMergeMessage;
+
+  /// Formats a completion message with the number of files imported.
   final String Function(int count) importFilesCompleted;
+
+  /// Completion label for an archive import.
   final String importArchiveCompleted;
+
+  /// Formats a single-file export result using its save destination.
   final String Function(String path) exportFileCompleted;
+
+  /// Formats a folder export result using the saved ZIP destination.
   final String Function(String path) exportDirectoryCompleted;
 }

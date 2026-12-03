@@ -3,8 +3,11 @@ import 'dart:typed_data';
 import 'channel.dart';
 import 'x_entity.dart';
 
-/// A local file, optionally backed by an existing dart:io [File].
+/// A native filesystem file with access to its underlying `dart:io` [File].
+///
+/// On web, this type only represents a path. Open browser files with the picker.
 class FileSystemXFile extends XFile {
+  /// Wraps a local path with optional metadata already known to the caller.
   FileSystemXFile(
     super.path, {
     super.name,
@@ -12,37 +15,66 @@ class FileSystemXFile extends XFile {
     super.length,
     super.lastModified,
   }) : _file = null;
+
+  /// Wraps a file URI using its platform-specific filesystem path.
   FileSystemXFile.fromUri(Uri uri) : this(uri.toFilePath());
+
+  /// Uses the supplied [file] object for subsequent reads and writes.
   FileSystemXFile.fromFile(File file) : _file = file, super(file.path);
 
   final File? _file;
+
+  /// The original [File] when supplied, or a handle constructed for [path].
   File get file => _file ?? _localFile(path);
 
+  /// The URI representation of the filesystem path.
   @override
   String get uri => Uri.file(path).toString();
+
+  /// Whether the backing [file] exists.
   @override
   Future<bool> exists() => file.exists();
 
+  /// Creates or overwrites the backing file with [bytes].
+  ///
+  /// Returns a handle to the written file whose metadata reflects the write.
+  /// On web this throws [UnsupportedError]. Use [XFile.saveTo] for downloads.
   Future<XFile> writeAsBytes(Uint8List bytes) async =>
       FileSystemXFile.fromFile(await file.writeAsBytes(bytes));
 }
 
-/// A local directory. Entries retain their original dart:io handles.
+/// A local directory. Entries retain their original `dart:io` handles.
+///
+/// On web, [exists] returns false and [list] emits [UnsupportedError].
 class FileSystemXDirectory extends XDirectory {
+  /// Wraps the local directory at [path].
   const FileSystemXDirectory(this.path) : _directory = null;
+
+  /// Wraps a file URI referring to a directory.
   FileSystemXDirectory.fromUri(Uri uri) : this(uri.toFilePath());
+
+  /// Uses [directory] and the child objects returned by its listing.
   FileSystemXDirectory.fromDirectory(Directory directory)
     : path = directory.path,
       _directory = directory;
 
+  /// The filesystem path of the directory.
   final String path;
   final Directory? _directory;
+
+  /// The original [Directory] when supplied, or a handle constructed for [path].
   Directory get directory => _directory ?? Directory(_localFile(path).path);
 
+  /// The directory URI corresponding to [path].
   @override
   String get uri => Uri.directory(path).toString();
+
+  /// Whether the backing [directory] exists.
   @override
   Future<bool> exists() => directory.exists();
+
+  /// Streams immediate files and directories using their original native handles.
+  /// Uses the default link handling of [Directory.list].
   @override
   Stream<XEntity> list() async* {
     await for (final child in directory.list()) {
@@ -52,6 +84,7 @@ class FileSystemXDirectory extends XDirectory {
   }
 }
 
+/// Keeps [bytes] as the readable source and attaches any supplied native metadata.
 XFile memoryFile(
   Uint8List bytes,
   String? path,
@@ -68,12 +101,17 @@ XFile memoryFile(
 
 /// Each successful acquisition is balanced, even if callers share the same URL.
 class SecurityScope {
+  /// Tracks access separately for this handle even if another uses the same URI.
   SecurityScope(this.uri);
+
+  /// The Apple file URL used for both acquisition and release.
   final String uri;
   Future<bool>? _acquisition;
   static final _cleanup = Finalizer<String>((uri) {
     fileKitInvoke<void>('stopSecurityScope', {'uri': uri}).ignore();
   });
+
+  /// Shares concurrent requests and records a release only if the grant succeeds.
   Future<bool> start() async {
     if (!Platform.isIOS && !Platform.isMacOS) {
       throw UnsupportedError('Security-scoped URLs require an Apple platform.');
@@ -99,6 +137,7 @@ class SecurityScope {
     }
   }
 
+  /// Balances the current acquisition, waiting for an in-flight start if needed.
   Future<void> stop() async {
     final pending = _acquisition;
     _acquisition = null;
@@ -109,6 +148,7 @@ class SecurityScope {
   }
 }
 
+/// Whether writes to [path] need the mobile platform's document-copy operation.
 bool documentUri(String path) =>
     path.startsWith('content:') ||
     (path.startsWith('file:') &&
@@ -122,14 +162,17 @@ File _localFile(String path) =>
 File _backingFile(XFile source) =>
     source is FileSystemXFile ? source.file : _localFile(source.path);
 
+/// The original native path or provider URI exposed by the legacy selector API.
 String selectorPath(XFile file) => file.path;
 
+/// Releases an Apple access scope if this particular handle acquired one.
 Future<void> releaseFile(XFile file) async {
   if (file is ScopedStorageXFile) {
     await file.stopAccessingSecurityScopedResource();
   }
 }
 
+/// Preserves document and file URIs and represents native paths as file URIs.
 String resourceUri(String path) => documentUri(path) || path.startsWith('file:')
     ? path
     : Uri.file(path).toString();
@@ -147,6 +190,7 @@ Future<Map<Object?, Object?>?> _documentInfo(
   'checkReadable': checkReadable,
 });
 
+/// Resolves a provider display name or the basename of a filesystem path.
 Future<String?> fileName(XFile file) async {
   final path = file.path;
   if (path.isEmpty) return null;
@@ -155,6 +199,7 @@ Future<String?> fileName(XFile file) async {
   return info?['name'] as String?;
 }
 
+/// Checks the provider or filesystem for the same entity kind as the handle.
 Future<bool> exists(XEntity entity) async {
   final path = entity is XFile ? entity.path : entity.uri;
   final directory = entity is XDirectory;
@@ -167,6 +212,7 @@ Future<bool> exists(XEntity entity) async {
       (directory ? FileSystemEntityType.directory : FileSystemEntityType.file);
 }
 
+/// Probes a provider grant or tries to open the local file or list the directory.
 Future<bool> canRead(XEntity entity) async {
   final path = entity is XFile ? entity.path : entity.uri;
   final directory = entity is XDirectory;
@@ -187,6 +233,7 @@ Future<bool> canRead(XEntity entity) async {
   }
 }
 
+/// Lists immediate children of a scoped directory while retaining provider URIs.
 Stream<XEntity> listDirectory(String path) async* {
   if (_usesDocumentProvider(path)) {
     final entries = await fileKitInvoke<List<Object?>>('listDirectory', {
@@ -210,6 +257,7 @@ Stream<XEntity> listDirectory(String path) async* {
   }
 }
 
+/// Returns picker-owned paths or grants to the native backend for cleanup.
 Future<void> releasePaths(List<String> paths, {bool macOSGrant = false}) async {
   if (Platform.isAndroid ||
       Platform.isIOS ||
@@ -219,6 +267,7 @@ Future<void> releasePaths(List<String> paths, {bool macOSGrant = false}) async {
   }
 }
 
+/// Reads the source size, counting PhotoKit bytes if its metadata omits the size.
 Future<int?> length(XFile source) async {
   final path = source.path;
   if (source is! FileSystemXFile && _usesDocumentProvider(path)) {
@@ -240,6 +289,7 @@ Future<int?> length(XFile source) async {
   }
 }
 
+/// Returns the provider timestamp or filesystem modification time, when available.
 Future<DateTime?> modified(XFile source) async {
   final path = source.path;
   if (source is! FileSystemXFile && _usesDocumentProvider(path)) {
@@ -255,6 +305,7 @@ Future<DateTime?> modified(XFile source) async {
   }
 }
 
+/// Reads a backing file or collects the complete document stream into memory.
 Future<Uint8List> read(XFile source) async {
   if (source is FileSystemXFile || !_usesDocumentProvider(source.path)) {
     return _backingFile(source).readAsBytes();
@@ -264,6 +315,7 @@ Future<Uint8List> read(XFile source) async {
   return bytes.takeBytes();
 }
 
+/// Streams the requested range and closes any provider reader on cancellation.
 Stream<Uint8List> openRead(XFile source, int start, int? end) async* {
   final path = source.path;
   if (source is! FileSystemXFile && _usesDocumentProvider(path)) {
@@ -290,6 +342,7 @@ Stream<Uint8List> openRead(XFile source, int start, int? end) async* {
       .map((chunk) => chunk is Uint8List ? chunk : Uint8List.fromList(chunk));
 }
 
+/// Stages [source] before replacing a local file or copying it to a document URI.
 Future<void> save(XFile source, String destination) async {
   if (documentUri(destination)) {
     final directory = await Directory.systemTemp.createTemp('file_kit_write_');

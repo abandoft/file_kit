@@ -9,6 +9,12 @@ import 'workspace.dart';
 import 'widgets.dart';
 import 'archive_import.dart';
 
+/// Opens the ZIP import dialog and completes when it closes.
+///
+/// The user selects entries from a local [archive], chooses a destination in
+/// [session] and confirms overwrites. [workspace] is matched by its ID, with
+/// the first session root as fallback. [target] is relative to that workspace
+/// and defaults to its root. The caller retains ownership of the archive file.
 Future<void> showArchiveImport(
   BuildContext context, {
   required FileManagerSession session,
@@ -26,7 +32,11 @@ Future<void> showArchiveImport(
   ),
 );
 
+/// A native workspace dialog for selecting ZIP entries and confirming their import.
+///
+/// Use [showArchiveImport] to present the dialog with its standard route.
 class ArchiveImportDialog extends StatefulWidget {
+  /// Creates the dialog for [archive] with destinations drawn from [session].
   const ArchiveImportDialog({
     super.key,
     required this.session,
@@ -34,10 +44,20 @@ class ArchiveImportDialog extends StatefulWidget {
     this.initialWorkspace,
     this.initialTarget = '',
   });
+
+  /// Supplies destination roots, runs the import and notifies the host on success.
   final FileManagerSession session;
+
+  /// The local ZIP file. Keep it available until the dialog closes.
   final File archive;
+
+  /// Preferred destination workspace, matched by [FileWorkspace.id].
   final FileWorkspace? initialWorkspace;
+
+  /// Initial destination folder relative to the selected root. Empty selects the root.
   final String initialTarget;
+
+  /// Creates state for the archive selection and destination browser.
   @override
   State<ArchiveImportDialog> createState() => _ArchiveImportDialogState();
 }

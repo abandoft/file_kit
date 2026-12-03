@@ -1,4 +1,10 @@
 include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    comment_references: true
+    public_member_api_docs: true
+
 analyzer:
   exclude:
     - build/**
