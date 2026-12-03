@@ -1,0 +1,58 @@
+# Dart and Flutter
+.dart_tool/
+.pub/
+.pub-cache/
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec.lock
+build/
+coverage/
+**/doc/api/
+**/[Ff]lutter/ephemeral/
+
+# Local development tools
+*.log
+.DS_Store
+.idea/
+*.iml
+node_modules/
+local.properties
+
+# Android
+.gradle/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+/android/captures/
+key.properties
+
+# Apple platforms
+.build/
+.swiftpm/
+DerivedData/
+Pods/
+.symlinks/
+xcuserdata/
+*.xcuserstate
+
+# CMake and Visual Studio
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+cmake-build-*/
+CMakeUserPresets.json
+compile_commands.json
+build.ninja
+.ninja_deps
+.ninja_log
+.vs/
+*.suo
+*.vcxproj.user
+
+# Signing credentials
+*.p12
+*.pfx
+*.p7b
+*.jks
+*.keystore
+*.mobileprovision

@@ -1,0 +1,10 @@
+# ohpm dependencies and the Flutter engine archive
+oh_modules
+oh-package-lock.json5
+/har/
+
+# Hvigor and DevEco Studio
+.hvigor/
+.preview/
+.test/
+/BuildProfile.ets

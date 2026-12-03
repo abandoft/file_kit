@@ -1,0 +1,55 @@
+name: file_kit
+description: Cross-platform file pickers, file and directory access, and a Flutter workspace browser with selective ZIP import and export, including OpenHarmony.
+version: 1.0.0
+homepage: https://github.com/abandoft
+
+topics:
+  - file-picker
+  - file-management
+  - zip
+
+platforms:
+  android:
+  ios:
+  linux:
+  macos:
+  web:
+  windows:
+
+environment:
+  sdk: '>=3.9.2 <4.0.0'
+  flutter: '>=3.35.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  web: ^1.1.0
+  archive: ^4.0.9
+  path: ^1.9.1
+
+dev_dependencies:
+  file: ^7.0.1
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.abandoft.file_kit
+        pluginClass: FileKitPlugin
+      ios:
+        sharedDarwinSource: true
+        pluginClass: FileKitPlugin
+      macos:
+        sharedDarwinSource: true
+        pluginClass: FileKitPlugin
+      linux:
+        pluginClass: FileKitPlugin
+      windows:
+        pluginClass: FileKitPluginCApi
+      ohos:
+        pluginClass: FileKitPlugin
+
+  uses-material-design: true
