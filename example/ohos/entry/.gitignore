@@ -1,0 +1,9 @@
+/node_modules
+/oh_modules
+/.preview
+/build
+/.cxx
+/.test
+/src/main/ets/plugins/GeneratedPluginRegistrant.ets
+/src/main/resources/rawfile/buildinfo.json5
+/src/main/resources/rawfile/framesconfig.json

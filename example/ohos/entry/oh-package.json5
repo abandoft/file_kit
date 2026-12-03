@@ -1,0 +1,10 @@
+
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "Entry module for the file_kit example.",
+  "main": "",
+  "author": "Abandoft",
+  "license": "MIT",
+  "dependencies": {},
+}
