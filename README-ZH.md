@@ -1,4 +1,4 @@
-# file_kit
+# File Kit
 
 [English](https://github.com/abandoft/file_kit) · 中文文档
 

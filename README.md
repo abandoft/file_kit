@@ -1,4 +1,4 @@
-# file_kit
+# File Kit
 
 English · [中文文档](https://github.com/abandoft/file_kit/blob/main/README-ZH.md)
 
