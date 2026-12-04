@@ -1,3 +1,7 @@
+## 1.0.1
+
+- Update `archive` to `4.7.1` and `web` to `1.1.1`.
+
 ## 1.0.0
 
 - Pick and save files on mobile (including OHOS), desktop, and web.

@@ -1,6 +1,6 @@
 name: file_kit
 description: Cross-platform file pickers, file and directory access, and a Flutter workspace browser with selective ZIP import and export, including OpenHarmony.
-version: 1.0.0
+version: 1.0.1
 homepage: https://github.com/abandoft
 
 topics:
@@ -23,8 +23,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  web: ^1.1.0
-  archive: ^4.0.9
+  web: ^1.1.1
+  archive: ^4.7.1
   path: ^1.9.1
 
 dev_dependencies:
