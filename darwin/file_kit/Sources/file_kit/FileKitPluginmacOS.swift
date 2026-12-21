@@ -8,6 +8,7 @@ public final class FileKitPlugin: NSObject, FlutterPlugin {
   private var busy = false
   private var grants = Set<URL>()
   private let resources = AppleFileAccess()
+  private let directoryAccess = DirectoryAccess()
   private init(registrar: FlutterPluginRegistrar) { self.registrar = registrar }
   public static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "com.abandoft.file_kit", binaryMessenger: registrar.messenger)
@@ -16,6 +17,7 @@ public final class FileKitPlugin: NSObject, FlutterPlugin {
   deinit { for url in grants { url.stopAccessingSecurityScopedResource() } }
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any] ?? [:]
+    if directoryAccess.handle(call.method, args, result) { return }
     if resources.handle(call.method, args, result, selectedURLs: grants) { return }
     if call.method == "releasePickedFiles" {
       for path in args["paths"] as? [String] ?? [] { resources.releasePicked(path) }
@@ -34,13 +36,14 @@ public final class FileKitPlugin: NSObject, FlutterPlugin {
       }
       return
     }
-    guard ["openFiles", "getDirectoryPaths", "getSaveLocation"].contains(call.method) else {
+    guard ["openFiles", "getDirectoryPaths", "pickPersistentDirectory", "getSaveLocation"].contains(call.method) else {
       result(FlutterMethodNotImplemented); return
     }
     guard !busy else { result(FlutterError(code: "BUSY", message: "Another file dialog is open.", details: nil)); return }
     busy = true
     let save = call.method == "getSaveLocation"
-    let directories = call.method == "getDirectoryPaths"
+    let persistent = call.method == "pickPersistentDirectory"
+    let directories = call.method == "getDirectoryPaths" || persistent
     let panel: NSSavePanel = save ? NSSavePanel() : NSOpenPanel()
     if let create = args["canCreateDirectories"] as? Bool { panel.canCreateDirectories = create }
     if let initial = args["initialDirectory"] as? String { panel.directoryURL = URL(fileURLWithPath: initial) }
@@ -62,8 +65,9 @@ public final class FileKitPlugin: NSObject, FlutterPlugin {
     }
     let complete: (NSApplication.ModalResponse) -> Void = { [self] response in
       busy = false
-      guard response == .OK else { result(save ? nil : [String]()); return }
+      guard response == .OK else { result(save || persistent ? nil : [String]()); return }
       let urls = (panel as? NSOpenPanel)?.urls ?? [panel.url].compactMap { $0 }
+      if persistent { directoryAccess.save(urls.first, args, result); return }
       if !save && !directories {
         let files: [[String: Any]] = urls.map { url in
           resources.retainPicked(url)

@@ -13,6 +13,8 @@ public final class FileKitPlugin: NSObject, FlutterPlugin, UIDocumentPickerDeleg
   private var owned = Set<URL>()
   private var grants = Set<URL>()
   private let resources = AppleFileAccess()
+  private let directoryAccess = DirectoryAccess()
+  private var directoryArgs = [String: Any]()
   private let io = DispatchQueue(label: "com.abandoft.file_kit.io", qos: .userInitiated)
   private init(registrar: FlutterPluginRegistrar) { self.registrar = registrar }
   public static func register(with registrar: FlutterPluginRegistrar) {
@@ -23,6 +25,7 @@ public final class FileKitPlugin: NSObject, FlutterPlugin, UIDocumentPickerDeleg
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any] ?? [:]
+    if directoryAccess.handle(call.method, args, result) { return }
     if resources.handle(call.method, args, result, selectedURLs: grants) { return }
     if call.method == "releasePickedFiles" {
       for path in args["paths"] as? [String] ?? [] {
@@ -47,14 +50,15 @@ public final class FileKitPlugin: NSObject, FlutterPlugin, UIDocumentPickerDeleg
       }
       return
     }
-    guard ["openFiles", "getDirectoryPaths", "getSaveLocation", "saveFile"].contains(call.method) else {
+    guard ["openFiles", "getDirectoryPaths", "pickPersistentDirectory", "getSaveLocation", "saveFile"].contains(call.method) else {
       result(FlutterMethodNotImplemented); return
     }
     guard pending == nil else { result(FlutterError(code: "BUSY", message: "Another file dialog is open.", details: nil)); return }
     pending = result; operation = call.method
     preferStreaming = args["preferStreaming"] as? Bool ?? false
-    if call.method == "openFiles" || call.method == "getDirectoryPaths" {
-      let folders = call.method == "getDirectoryPaths"
+    let folders = call.method == "getDirectoryPaths" || call.method == "pickPersistentDirectory"
+    if call.method == "openFiles" || folders {
+      if call.method == "pickPersistentDirectory" { directoryArgs = args }
       let types = folders ? ["public.folder"] : fileTypeIdentifiers(args)
       let identifiers = types.isEmpty ? ["public.item"] : types
       let picker: UIDocumentPickerViewController
@@ -117,7 +121,9 @@ public final class FileKitPlugin: NSObject, FlutterPlugin, UIDocumentPickerDeleg
   public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
     guard activePicker === controller else { return }
     activePicker = nil
-    if operation == "openFiles" {
+    if operation == "pickPersistentDirectory" {
+      directoryAccess.save(urls.first, directoryArgs) { [self] value in finish(value) }
+    } else if operation == "openFiles" {
       if preferStreaming {
         let files: [[String: Any]] = urls.map { url in
           resources.retainPicked(url)
