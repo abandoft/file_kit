@@ -1,5 +1,5 @@
 PODS:
-  - file_kit (1.0.0):
+  - file_kit (1.0.2):
     - Flutter
     - FlutterMacOS
   - FlutterMacOS (1.0.0)
@@ -15,7 +15,7 @@ EXTERNAL SOURCES:
     :path: Flutter/ephemeral
 
 SPEC CHECKSUMS:
-  file_kit: cc5c277d6875078a80ffcdd4a1ad59b1e20721f3
+  file_kit: fe902a1dba6924d0c06e08f2c32bec005b1f26d7
   FlutterMacOS: c232990155153907050900a2e175c7773903ba4e
 
 PODFILE CHECKSUM: 1e95c36afbfd1cb6423ceca4de7a8e1b256fb6ac

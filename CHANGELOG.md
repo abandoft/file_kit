@@ -1,3 +1,10 @@
+## 1.0.2
+
+- Add support for shared workspaces on Android.
+- Detect the shared `Documents` directory on iOS.
+- Access public downloads and manage cloud disk sync roots on OHOS.
+- Persist folder access, check storage capabilities and open folders in the system file manager.
+
 ## 1.0.1
 
 - Update `archive` to `4.7.1` and `web` to `1.1.1`.
