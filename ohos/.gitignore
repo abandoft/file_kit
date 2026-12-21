@@ -8,3 +8,5 @@ oh-package-lock.json5
 .preview/
 .test/
 /BuildProfile.ets
+/.cxx/
+/.externalNativeBuild/

@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.5)
+project(file_kit_cloud LANGUAGES CXX)
+add_library(file_kit_cloud SHARED cloud_disk.cpp)
+target_compile_features(file_kit_cloud PRIVATE cxx_std_17)
+target_link_libraries(file_kit_cloud PUBLIC libace_napi.z.so)

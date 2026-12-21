@@ -1,8 +1,11 @@
 {
   "name": "file_kit",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "Native file pickers, browser downloads and a Flutter workspace browser with selective ZIP import and export.",
   "license": "MIT",
   "main": "index.ets",
-  "dependencies": { "@ohos/flutter_ohos": "file:./har/flutter.har" }
+  "dependencies": {
+    "@ohos/flutter_ohos": "file:./har/flutter.har",
+    "libfile_kit_cloud.so": "file:./src/main/cpp/types/libfile_kit_cloud"
+  }
 }

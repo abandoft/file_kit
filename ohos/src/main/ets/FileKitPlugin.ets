@@ -1,4 +1,5 @@
 import common from '@ohos.app.ability.common';
+import { DirectoryAccess } from './DirectoryAccess';
 import fs from '@ohos.file.fs';
 import picker from '@ohos.file.picker';
 import fileUri from '@ohos.file.fileuri';
@@ -73,6 +74,7 @@ export default class FileKitPlugin implements FlutterPlugin, AbilityAware, Metho
   private channel: MethodChannel | null = null;
   private busy: boolean = false;
   private stage: string = 'picker';
+  private readonly directories = new DirectoryAccess();
   private owned: Set<string> = new Set();
   private releaseQueue: Promise<void> = Promise.resolve();
   private readers: Map<number, DocumentReader> = new Map();
@@ -106,7 +108,8 @@ export default class FileKitPlugin implements FlutterPlugin, AbilityAware, Metho
       this.inspectDocument(call, result);
       return;
     }
-    if (!['saveFile', 'openFiles', 'getDirectoryPaths', 'getSaveLocation', 'copyFile', 'materialize'].includes(call.method)) {
+    if (!this.directories.handles(call.method) &&
+      !['saveFile', 'openFiles', 'getDirectoryPaths', 'getSaveLocation', 'copyFile', 'materialize'].includes(call.method)) {
       result.notImplemented(); return;
     }
     if (this.busy) { result.error('BUSY', 'Another file operation is running.', null); return; }
@@ -212,6 +215,11 @@ export default class FileKitPlugin implements FlutterPlugin, AbilityAware, Metho
   private async execute(call: MethodCall, result: MethodResult, context: common.UIAbilityContext): Promise<void> {
     this.stage = 'picker';
     try {
+      if (this.directories.handles(call.method)) {
+        this.stage = 'directory_access';
+        result.success(await this.directories.execute(call, context));
+        return;
+      }
       switch (call.method) {
         case 'saveFile': result.success(await this.save(call, context)); break;
         case 'openFiles': result.success(await this.open(call, context)); break;
@@ -314,7 +322,9 @@ export default class FileKitPlugin implements FlutterPlugin, AbilityAware, Metho
     const initial = call.argument('initialDirectory') as string | null;
     if (initial) { options.defaultFilePathUri = new fileUri.FileUri(initial).toString(); }
     options.maxSelectNumber = call.argument('multiple') === true ? 500 : 1;
-    options.selectMode = picker.DocumentSelectMode.FILE;
+    if (canIUse('SystemCapability.FileManagement.UserFileService.FolderSelection')) {
+      options.selectMode = picker.DocumentSelectMode.FILE;
+    }
     const groups: Array<Map<string, Object>> = (call.argument('groups') as Array<Map<string, Object>>) ?? new Array<Map<string, Object>>();
     const filters: string[] = [];
     for (const group of groups) {
@@ -378,18 +388,9 @@ export default class FileKitPlugin implements FlutterPlugin, AbilityAware, Metho
   }
 
   private async directory(call: MethodCall, context: common.UIAbilityContext): Promise<string | null> {
-    const options = new picker.DocumentSelectOptions();
-    const initial = call.argument('initialDirectory') as string | null;
-    if (initial) { options.defaultFilePathUri = new fileUri.FileUri(initial).toString(); }
-    options.selectMode = picker.DocumentSelectMode.FOLDER;
-    options.maxSelectNumber = 1;
-    const uris = await new picker.DocumentViewPicker(context).select(options);
-    if (uris.length === 0) { return null; }
+    const uri = await this.directories.select(call, context);
+    if (uri === null) { return null; }
     this.stage = 'directory_access';
-    const path = new fileUri.FileUri(uris[0]).path;
-    // No fake conversion of a document URI to an accessible local path.
-    if (!(await fs.stat(path)).isDirectory()) { throw new Error('Directory is not locally accessible. Import a ZIP into app storage instead.'); }
-    await fs.listFile(path);
-    return path;
+    return this.directories.localPath(uri, false);
   }
 }
