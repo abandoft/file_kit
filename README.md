@@ -85,6 +85,82 @@ Future<List<XEntity>> pickDirectoryEntries() async {
 }
 ```
 
+## Workspaces in system file managers
+
+Starting with 1.0.2, query `FileKit.getStorageCapabilities()` for the device and host configuration. Installing the plugin alone shares no files.
+
+### Reopen a folder after restarting the app
+
+```dart
+Future<FileWorkspace?> openProject({bool choose = false}) async {
+  final caps = await FileKit.getStorageCapabilities();
+  if (!caps.canPersistDirectory) return null;
+  const key = 'project-a';
+  final path = choose
+      ? await FileKit.pickPersistentDirectory(key: key)
+      : await FileKit.restoreDirectoryAccess(key: key);
+  if (path == null) return null;
+  return FileWorkspace(id: key, name: 'Project A', path: path);
+}
+```
+
+Pass `choose: true` on a user action. Cancellation preserves the old selection. Cancellation and unknown keys return `null`. Handle `FileKitException` for revoked access, offline folders or unavailable features. Request `writable: false` if reading is sufficient.
+
+- `releaseDirectoryAccess(key: ...)` ends the active Apple or OHOS access and retains the saved permission. Android grants stay active until revoked.
+- `revokeDirectoryAccess(key: ...)` forgets a key and releases the associated plugin-owned access without deleting files. Use a different key per project.
+- `openInFileManager(path)` returns `false` when no folder viewer can be launched. Use a shared path or accessible document directory URI on Android, a public document directory on OHOS, or a local desktop path. iOS does not offer a general folder launcher.
+
+### Android local project sharing
+
+Add the provider inside `<application>` in the host’s `android/app/src/main/AndroidManifest.xml`. Keep the system permission and the application ID suffix. The entry uses the host label and icon.
+
+```xml
+<provider
+    android:name="com.abandoft.file_kit.FileKitDocumentsProvider"
+    android:authorities="${applicationId}.file_kit.documents"
+    android:exported="true"
+    android:permission="android.permission.MANAGE_DOCUMENTS"
+    android:grantUriPermissions="true">
+    <intent-filter>
+        <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+    </intent-filter>
+</provider>
+```
+
+```dart
+if ((await FileKit.getStorageCapabilities()).canShareWorkspaces) {
+  await FileKit.setSharedWorkspaces([
+    FileWorkspace(id: 'a', name: 'Project A', path: projectDirectory.path),
+  ], readOnly: true);
+}
+```
+
+Each call replaces the entire list. Use existing, distinct local directories that do not contain one another. Validation failures leave the old list intact. Start with read-only access. The default allows creating, editing, renaming and deleting items inside each workspace. The workspace root itself is protected. Coordinate external changes with open documents and keep private data outside these directories.
+
+When picking or restoring a writable Android directory, the plugin checks whether the provider allows new files. Pass `writable: false` if you only need to read assets.
+
+Use `getSharedWorkspaces()` to inspect registrations and `setSharedWorkspaces([])` to clear them. The native provider can serve files before Flutter starts. Look for the app in the system picker and [SAF-compatible file managers](https://developer.android.com/guide/topics/providers/create-document-provider). A selected `content://` tree works in `FileWorkspace`. Publishing a root or passing it to a filesystem-only engine requires a real local path.
+
+### iOS Files and macOS bookmarks
+
+Add both booleans to the top-level dictionary in the host’s `ios/Runner/Info.plist`. Files exposes the entire Documents directory.
+
+```xml
+<key>UIFileSharingEnabled</key>
+<true/>
+<key>LSSupportsOpeningDocumentsInPlace</key>
+<true/>
+```
+
+Read `caps.sharedDocumentsPath` to find the directory. It is `null` when sharing is disabled. Put public projects in subfolders and keep internal data in Application Support. Migration stays under host control. The plugin saves bookmarks for [user-selected folders](https://developer.apple.com/documentation/uikit/providing-access-to-directories). Sandboxed macOS apps also need `com.apple.security.files.bookmarks.app-scope` and the relevant user-selected file entitlement in both configurations.
+
+### OHOS public folders and cloud disk roots
+
+For persistent permissions add `{"name":"ohos.permission.FILE_ACCESS_PERSIST"}` to `module.requestPermissions` in the host’s `ohos/entry/src/main/module.json5`. Folder selection needs the system’s `FolderSelection` capability. Check `canPickDirectory` and `canPersistDirectory` at runtime.
+
+- If `canRequestDownloadDirectory` is true, `FileKit.requestDownloadDirectory()` returns a public download directory URI. Pass `preferLocalPath: true` to require a writable local path. Use it for exports and avoid sensitive data. The regular save picker can also export a ZIP.
+- Use `OhosCloudDisk.registerSyncFolder(path: path, displayNameResId: resourceId)` only when `canManageCloudDisk` is true and the host has directory access. Supply a host string resource ID. Use `getSyncFolders`, `activateSyncFolder`, `deactivateSyncFolder` and `updateCustomAlias` to manage roots. The host implements data synchronization. [Huawei’s guide](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/clouddisk-guidelines) documents that `unregisterSyncFolder` clears placeholders. Preserve data before unregistering.
+
 ## Local workspaces and ZIP files
 
 A workspace can use the app's own directory or a directory the user selects for reading and writing. On Android, pass the selected document tree URI directly to `FileWorkspace`.
@@ -179,7 +255,7 @@ try {
 | Platform | When using the picker |
 | --- | --- |
 | Android | The picker returns a `content://` URI for one directory at a time. |
-| iOS 13+ | Access to a selected directory lasts for the current app process. |
+| iOS 13+ | Ordinary directory picks last for the current process. Use `pickPersistentDirectory` for a bookmark. |
 | HarmonyOS (OHOS) | The document provider must allow the app to access a selected directory by its local path. |
 | macOS 10.15+, Windows and Linux | Use `getDirectoryPaths()` to pick several local directories at once. |
 | Web | Pick or download files from a user gesture. Directory pickers return `null` (single) or an empty list (multiple). |

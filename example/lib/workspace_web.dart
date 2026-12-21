@@ -1,8 +1,17 @@
+import 'package:file_kit/file_kit.dart';
 // Flutter 3.35 (including OHOS) ships Material in the SDK.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
-Future<void> showWorkspaceDemo(BuildContext context) => showDialog<void>(
+Future<String> createSharedDemo(FileStorageCapabilities caps) async =>
+    'Unavailable';
+
+Future<String> exportDownloadDemo() async => 'Unavailable';
+
+Future<void> showWorkspaceDemo(
+  BuildContext context, {
+  String? saved,
+}) => showDialog<void>(
   context: context,
   builder: (context) => AlertDialog(
     title: const Text('Native workspace'),

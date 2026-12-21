@@ -85,6 +85,82 @@ Future<List<XEntity>> pickDirectoryEntries() async {
 }
 ```
 
+## 把工作区接入系统文件管理器
+
+从 1.0.2 起，先调用 `FileKit.getStorageCapabilities()`。结果同时反映设备能力和宿主配置。插件默认不公开任何目录。
+
+### 重启后继续使用用户选中的目录
+
+```dart
+Future<FileWorkspace?> openProject({bool choose = false}) async {
+  final caps = await FileKit.getStorageCapabilities();
+  if (!caps.canPersistDirectory) return null;
+  const key = 'project-a';
+  final path = choose
+      ? await FileKit.pickPersistentDirectory(key: key)
+      : await FileKit.restoreDirectoryAccess(key: key);
+  if (path == null) return null;
+  return FileWorkspace(id: key, name: 'Project A', path: path);
+}
+```
+
+在用户主动选择时传 `choose: true`。取消选择保留原授权，取消和没有已保存的键都返回 `null`。授权被撤销、目录离线或平台不支持时会抛出 `FileKitException`，可提示重试或重新选择。只需读取时传 `writable: false`。
+
+- `releaseDirectoryAccess(key: ...)` 结束 Apple 或鸿蒙当前的访问，保留授权记录。Android 的持久授权持续到撤销。
+- `revokeDirectoryAccess(key: ...)` 移除插件保存的记录并释放对应授权，保留磁盘文件。各项目使用独立的键。
+- `openInFileManager(path)` 请求打开目录，无法启动时返回 `false`。Android 接受共享路径或可读的文档目录 URI，鸿蒙接受公共文档目录，桌面端接受本地路径。iOS 没有通用目录跳转接口。
+
+### Android 共享本地项目
+
+将提供程序加入宿主的 `android/app/src/main/AndroidManifest.xml` 的 `<application>`，保留系统访问权限和应用 ID 后缀。入口使用宿主的图标和名称。
+
+```xml
+<provider
+    android:name="com.abandoft.file_kit.FileKitDocumentsProvider"
+    android:authorities="${applicationId}.file_kit.documents"
+    android:exported="true"
+    android:permission="android.permission.MANAGE_DOCUMENTS"
+    android:grantUriPermissions="true">
+    <intent-filter>
+        <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+    </intent-filter>
+</provider>
+```
+
+```dart
+if ((await FileKit.getStorageCapabilities()).canShareWorkspaces) {
+  await FileKit.setSharedWorkspaces([
+    FileWorkspace(id: 'a', name: 'Project A', path: projectDirectory.path),
+  ], readOnly: true);
+}
+```
+
+每次提交完整清单。共享目录必须已存在，不能重复或相互嵌套。校验失败时，原清单保持不变。建议先以只读模式测试。默认读写模式允许增删、改名和修改项目内的文件与子目录，工作区根目录本身不能被改名或删除。文件直接在原位置读写，应用需要处理外部修改。请将密钥和数据库放在共享目录之外。
+
+选择或恢复可写的 Android 目录时，插件会检查文件提供方是否允许创建文件。只需读取素材时可传 `writable: false`。
+
+`getSharedWorkspaces()` 读取已登记的项目，`setSharedWorkspaces([])` 撤销全部共享。原生提供程序可独立于 Flutter 页面工作。系统选择器和支持 [SAF](https://developer.android.com/guide/topics/providers/create-document-provider) 的文件管理器可以显示该入口。通过选择器得到的 `content://` 树 URI 可交给 `FileWorkspace` 浏览，但不能直接当作本地路径发布或交给只接受文件路径的引擎。
+
+### iOS 文件与 macOS 书签
+
+在宿主的 `ios/Runner/Info.plist` 顶层字典加入两个布尔值。系统“文件”会展示应用的整个 Documents 目录。
+
+```xml
+<key>UIFileSharingEnabled</key>
+<true/>
+<key>LSSupportsOpeningDocumentsInPlace</key>
+<true/>
+```
+
+用 `caps.sharedDocumentsPath` 定位目录，未启用时为 `null`。把准备公开的项目放在它的子目录，内部数据放在 Application Support。插件不会自动移动已有文件。对于[用户另选的目录](https://developer.apple.com/documentation/uikit/providing-access-to-directories)，插件保存书签。macOS 沙盒还需在两份 entitlements 中启用 `com.apple.security.files.bookmarks.app-scope` 和相应的用户文件权限。
+
+### 鸿蒙公共目录与网盘同步根
+
+在宿主的 `ohos/entry/src/main/module.json5` 的 `module.requestPermissions` 中加入 `{"name":"ohos.permission.FILE_ACCESS_PERSIST"}` 才能持久授权。手机和平板的文件夹选择需要系统提供 `FolderSelection`，以实际设备报告的 `canPickDirectory` 和 `canPersistDirectory` 为准。
+
+- 若 `canRequestDownloadDirectory` 为真，`FileKit.requestDownloadDirectory()` 返回公共下载子目录 URI。传 `preferLocalPath: true` 可要求可写的本地路径。该目录用于导出，避免存放私有项目和敏感数据。也可以使用普通保存选择器导出 ZIP。
+- 仅在 `canManageCloudDisk` 为真且宿主已获得目录授权时使用 `OhosCloudDisk.registerSyncFolder(path: path, displayNameResId: resourceId)`。资源 ID 由宿主提供。可调用 `getSyncFolders`、`activateSyncFolder`、`deactivateSyncFolder` 和 `updateCustomAlias`。插件负责系统入口，云端同步由宿主实现。按[华为的同步根指南](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/clouddisk-guidelines)，`unregisterSyncFolder` 会清除占位符，注销前请确认数据已保存。
+
 ## 本地工作区和 ZIP
 
 工作区可以用应用自己的目录，也可以用用户选中的可读写目录。Android 的文档树 URI 可以直接传给 `FileWorkspace`。
@@ -179,7 +255,7 @@ try {
 | 平台 | 使用提示 |
 | --- | --- |
 | Android | 一次选择一个目录，返回 `content://` URI。 |
-| iOS 13+ | 所选目录的访问权限在当前应用进程内有效。 |
+| iOS 13+ | 普通目录选择的权限在当前应用进程内有效。使用 `pickPersistentDirectory` 可保存书签。 |
 | HarmonyOS（OHOS） | 所选目录需允许应用通过本地路径访问。 |
 | macOS 10.15+、Windows、Linux | 用 `getDirectoryPaths()` 可一次选择多个本地目录。 |
 | Web | 点击按钮选文件或下载。目录选择返回 `null`（单选）或空列表（多选）。 |
