@@ -68,6 +68,23 @@ public final class FileKitPlugin implements FlutterPlugin, ActivityAware,
   }
   @Override public void onMethodCall(MethodCall call, MethodChannel.Result result) {
     switch (call.method) {
+      case "getStorageCapabilities": worker(result, () -> {
+        Map<String, Boolean> caps = new HashMap<>();
+        caps.put("pickDirectory", true);
+        caps.put("persistDirectory", true);
+        caps.put("shareWorkspaces", SharedWorkspaces.enabled(context));
+        caps.put("openInFileManager", true);
+        return caps;
+      }); return;
+      case "setSharedWorkspaces": worker(result, () -> SharedWorkspaces.replace(context,
+          call.argument("workspaces"), Boolean.TRUE.equals(call.argument("readOnly")))); return;
+      case "getSharedWorkspaces": worker(result, () -> SharedWorkspaces.load(context).entries()); return;
+      case "restoreDirectoryAccess": worker(result, () ->
+          new DirectoryGrants(context).restore(call.argument("key"))); return;
+      case "revokeDirectoryAccess": worker(result, () ->
+          new DirectoryGrants(context).revoke(call.argument("key"))); return;
+      case "releaseDirectoryAccess": result.success(null); return;
+      case "openInFileManager": openDirectory(call.argument("path"), result); return;
       case "openDocumentRead": worker(result, () -> {
         InputStream stream = context.getContentResolver().openInputStream(documentUri(Uri.parse(call.argument("uri"))));
         if (stream == null) throw new IOException("Cannot open document");
@@ -103,14 +120,16 @@ public final class FileKitPlugin implements FlutterPlugin, ActivityAware,
       }); return;
       case "materialize": worker(result, () -> materialize(Uri.parse(call.argument("uri")))); return;
       case "copyFile": worker(result, () -> { copy(call.argument("sourcePath"), Uri.parse(call.argument("destination"))); return null; }); return;
-      case "openFiles": case "getDirectoryPaths": case "getSaveLocation": case "saveFile": break;
+      case "openFiles": case "getDirectoryPaths": case "pickPersistentDirectory":
+      case "getSaveLocation": case "saveFile": break;
       default: result.notImplemented(); return;
     }
     if (pending != null) { result.error("BUSY", "Another file dialog is open.", null); return; }
     if (activityBinding == null) { result.error("NO_ACTIVITY", "No foreground activity.", null); return; }
     try {
       Intent intent;
-      if (call.method.equals("getDirectoryPaths")) {
+      boolean persistent = call.method.equals("pickPersistentDirectory");
+      if (call.method.equals("getDirectoryPaths") || persistent) {
         intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
       } else if (call.method.equals("openFiles")) {
         intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
@@ -126,7 +145,10 @@ public final class FileKitPlugin implements FlutterPlugin, ActivityAware,
         intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
           .setType(mime(name)).putExtra(Intent.EXTRA_TITLE, name);
       }
-      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+      if (!persistent || Boolean.TRUE.equals(call.argument("writable"))) {
+        intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+      }
       String initial = call.argument("initialDirectory");
       if (Build.VERSION.SDK_INT >= 26 && initial != null) {
         Uri location = initialDirectoryUri(initial);
@@ -152,6 +174,11 @@ public final class FileKitPlugin implements FlutterPlugin, ActivityAware,
         }
         Object answer;
         switch (operation.call.method) {
+          case "pickPersistentDirectory":
+            answer = uris.isEmpty() ? null : new DirectoryGrants(context).save(
+                operation.call.argument("key"), uris.get(0), flags,
+                Boolean.TRUE.equals(operation.call.argument("writable")));
+            break;
           case "openFiles":
             List<Map<String, Object>> files = new ArrayList<>();
             for (Uri uri : uris) {
@@ -203,6 +230,38 @@ public final class FileKitPlugin implements FlutterPlugin, ActivityAware,
   private void error(MethodChannel.Result result, String stage, Exception failure) {
     result.error(failure instanceof SecurityException ? "PERMISSION_DENIED" : "FILE_" + stage,
       failure.getMessage(), failure.getClass().getSimpleName());
+  }
+  private void openDirectory(String path, MethodChannel.Result result) {
+    io.execute(() -> {
+      try {
+        Uri uri;
+        if (path.startsWith("content://")) {
+          uri = documentUri(Uri.parse(path));
+          if (!DocumentsContract.Document.MIME_TYPE_DIR.equals(context.getContentResolver().getType(uri))) {
+            main.post(() -> result.success(false));
+            return;
+          }
+        } else {
+          uri = SharedWorkspaces.enabled(context)
+              ? SharedWorkspaces.load(context).directoryUri(context, path) : null;
+        }
+        main.post(() -> {
+          if (uri == null || activityBinding == null) { result.success(false); return; }
+          try {
+            // Files may otherwise resume an old window that navigated away from this URI.
+            activityBinding.getActivity().startActivity(new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK |
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            result.success(true);
+          } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+            result.success(false);
+          }
+        });
+      } catch (IOException | IllegalArgumentException | SecurityException unavailable) {
+        main.post(() -> result.success(false));
+      }
+    });
   }
   private Uri initialDirectoryUri(String initial) throws IOException {
     Uri uri = Uri.parse(initial);
