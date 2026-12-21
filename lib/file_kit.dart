@@ -27,6 +27,7 @@
 library;
 
 export 'src/errors.dart';
+export 'src/storage.dart';
 export 'src/picker.dart'
     show
         openFile,

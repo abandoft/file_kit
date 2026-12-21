@@ -4,30 +4,11 @@ import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
 import 'types.dart';
 import 'archive_import.dart';
+import 'storage.dart' show FileWorkspace;
 import 'workspace_paths.dart';
 import 'workspace_tree.dart';
 
-/// A named root for browsing, importing and exporting files on native platforms.
-///
-/// A workspace can refer to an app directory, a user-selected folder or an
-/// Android document tree. Use paths relative to this root in session methods.
-class FileWorkspace {
-  /// Identifies the [path] with a stable [id] and a user-facing [name].
-  const FileWorkspace({
-    required this.id,
-    required this.name,
-    required this.path,
-  });
-
-  /// The stable identifier used to match this root in a [FileManagerSession].
-  final String id;
-
-  /// The name displayed in the workspace chooser.
-  final String name;
-
-  /// The native directory path or complete Android `content://` tree URI.
-  final String path;
-}
+export 'storage.dart' show FileWorkspace;
 
 /// Runs a session operation under a host-provided lock or task scheduler.
 ///
