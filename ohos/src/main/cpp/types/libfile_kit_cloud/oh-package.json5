@@ -1,5 +1,5 @@
 {
   "name": "libfile_kit_cloud.so",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "types": "./Index.d.ts"
 }

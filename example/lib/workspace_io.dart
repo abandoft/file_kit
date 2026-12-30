@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 
 Future<String> createSharedDemo(FileStorageCapabilities caps) async {
   final base = caps.sharedDocumentsPath ?? Directory.systemTemp.path;
-  final directory = await Directory('$base/File Kit Demo').create();
+  final directory = await Directory(
+    '$base/File Kit Demo',
+  ).create(recursive: true);
   final sample = File('${directory.path}/hello.txt');
   if (!await sample.exists()) {
     await sample.writeAsString('Open this project in the system file manager.');

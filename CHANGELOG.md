@@ -1,3 +1,9 @@
+## 1.0.3
+
+- Android adds numbers to duplicate folder names when syncing shared workspaces.
+- On iOS, you can locate saved documents again after an app update.
+- On HarmonyOS, you can check which folder your app shares with the system and whether it’s read-only.
+
 ## 1.0.2
 
 - Add support for shared workspaces on Android.

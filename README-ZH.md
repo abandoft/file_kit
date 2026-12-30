@@ -137,6 +137,8 @@ if ((await FileKit.getStorageCapabilities()).canShareWorkspaces) {
 
 每次提交完整清单。共享目录必须已存在，不能重复或相互嵌套。校验失败时，原清单保持不变。建议先以只读模式测试。默认读写模式允许增删、改名和修改项目内的文件与子目录，工作区根目录本身不能被改名或删除。文件直接在原位置读写，应用需要处理外部修改。请将密钥和数据库放在共享目录之外。
 
+如果清单来自本地项目列表，可用 `await FileKit.syncSharedWorkspaces(projects)` 一次刷新。它会跳过已删除的目录、普通文件和符号链接，给重名项目加上 ` (2)` 等序号。剩余列表为空时会撤销全部共享。未配置共享入口时返回 `false`。两种更新方式都按调用顺序执行。
+
 选择或恢复可写的 Android 目录时，插件会检查文件提供方是否允许创建文件。只需读取素材时可传 `writable: false`。
 
 `getSharedWorkspaces()` 读取已登记的项目，`setSharedWorkspaces([])` 撤销全部共享。原生提供程序可独立于 Flutter 页面工作。系统选择器和支持 [SAF](https://developer.android.com/guide/topics/providers/create-document-provider) 的文件管理器可以显示该入口。通过选择器得到的 `content://` 树 URI 可交给 `FileWorkspace` 浏览，但不能直接当作本地路径发布或交给只接受文件路径的引擎。
@@ -153,6 +155,32 @@ if ((await FileKit.getStorageCapabilities()).canShareWorkspaces) {
 ```
 
 用 `caps.sharedDocumentsPath` 定位目录，未启用时为 `null`。把准备公开的项目放在它的子目录，内部数据放在 Application Support。插件不会自动移动已有文件。对于[用户另选的目录](https://developer.apple.com/documentation/uikit/providing-access-to-directories)，插件保存书签。macOS 沙盒还需在两份 entitlements 中启用 `com.apple.security.files.bookmarks.app-scope` 和相应的用户文件权限。
+
+如果旧版本保存了应用自己文档的绝对路径，更新后可用 `FileKit.rebaseIosDocumentPath(oldPath, currentRoot: projectsDir)` 换算当前容器内的路径。`projectsDir` 是本次启动时定位的文档子目录。目录不匹配时返回 `null`。写回记录前请确认文件仍然存在。
+
+### 鸿蒙系统文件管理器中的应用目录
+
+从 1.0.3 起，鸿蒙 26.0.0 及以上的手机和平板可以使用[应用共享目录配置](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/share-app-file-configuration/)，让系统直接访问应用内的项目。应用和文件管理器读写同一份文件。文件仍随应用卸载而移除，重要项目请另行备份。
+
+1. 创建 `ohos/entry/src/main/resources/base/profile/share_files.json`，仅共享准备给用户访问的目录。
+
+```json
+{
+  "share_files": {
+    "scopes": [
+      { "path": "/el2/base/files/projects", "permission": "r+w" }
+    ],
+    "sharingOSPath": "/el2/base/files/projects",
+    "sharingOSSubpath": "",
+    "sharingOSPermission": "r+w"
+  }
+}
+```
+
+2. 在 `ohos/entry/src/main/module.json5` 的 `module` 中加入 `"shareFiles": "$profile:share_files"`。同时在启动 UIAbility 的 `metadata` 数组中加入 `{ "name": "com.abandoft.file_kit.share_files", "resource": "$profile:share_files" }`。系统使用第一处声明，插件通过第二处读取同一个配置。完整写法见[示例](example/ohos/entry/src/main/module.json5)。
+3. 调用 `FileKit.getStorageCapabilities()`。上例的 `sharedDocumentsPath` 指向应用级 `filesDir/projects`，首次使用可通过 `Directory(path).create(recursive: true)` 创建。若只允许系统读取，请将 `sharingOSPermission` 改为 `r`，此时 `sharedDocumentsReadOnly` 为真。
+
+插件只解析 `/el2/base/files` 下的声明。系统版本较低、设备类型不匹配、缺少元数据或无法解析时，路径为 `null`。实际入口由系统文件管理器决定。配置 `shareFiles` 也会限制其他应用文件分享，请保留仍需分享的 `scopes`。
 
 ### 鸿蒙公共目录与网盘同步根
 

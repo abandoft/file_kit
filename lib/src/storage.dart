@@ -1,9 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'channel.dart';
 import 'errors.dart';
-import 'storage_stub.dart' if (dart.library.io) 'storage_io.dart' as desktop;
+import 'storage_stub.dart' if (dart.library.io) 'storage_io.dart' as local;
 
 /// A named root for browsing, importing and exporting files.
 ///
@@ -53,9 +55,59 @@ final class FileStorageCapabilities {
   /// OHOS supports the public app download folder picker.
   bool get canRequestDownloadDirectory => _values['downloadDirectory'] == true;
 
-  /// The iOS Documents directory when the host enabled both sharing keys.
-  /// All files placed in this directory are visible through Files.
+  /// The host's shared iOS Documents folder or its HarmonyOS 26+ donation
+  /// under application filesDir. The system file manager controls visibility.
+  /// Null if the host or platform has no supported sharing declaration.
   String? get sharedDocumentsPath => _values['sharedDocumentsPath'] as String?;
+
+  /// Whether the host limited the system's access to the shared folder to reads.
+  bool get sharedDocumentsReadOnly =>
+      _values['sharedDocumentsReadOnly'] == true;
+
+  static FileStorageCapabilities _decode(Map<Object?, Object?> values) {
+    final profile = values['ohosSharingProfile'];
+    final base = values['ohosFilesDir'];
+    if (profile is String && base is String && p.posix.isAbsolute(base)) {
+      try {
+        final json = jsonDecode(profile);
+        final share = json is Map ? json['share_files'] : null;
+        if (share is Map) {
+          final root = share['sharingOSPath'];
+          final suffix = share['sharingOSSubpath'];
+          final mode = share['sharingOSPermission'];
+          final scopes = share['scopes'];
+          // Resolve only the application files namespace, never cache, cloud
+          // or another encryption level. The OS requires an exact scope match.
+          const files = '/el2/base/files';
+          if (root is String &&
+              RegExp(
+                r'^/el2/base/files(/[a-zA-Z0-9_-]+){0,7}$',
+              ).hasMatch(root) &&
+              suffix is String &&
+              RegExp(r'^(/[-a-zA-Z0-9_]{1,31})?$').hasMatch(suffix) &&
+              (mode == 'r' || mode == 'r+w') &&
+              scopes is List &&
+              scopes.any(
+                (s) =>
+                    s is Map &&
+                    s['path'] == root &&
+                    (s['permission'] == 'r+w' || s['permission'] == mode),
+              )) {
+            return FileStorageCapabilities._({
+              ...values,
+              'sharedDocumentsPath': p.posix.normalize(
+                '$base${root.substring(files.length)}$suffix',
+              ),
+              'sharedDocumentsReadOnly': mode == 'r',
+            });
+          }
+        }
+      } on FormatException {
+        // A malformed optional profile must not break other capabilities.
+      }
+    }
+    return FileStorageCapabilities._(values);
+  }
 }
 
 /// Persistent directory access and explicit integration with system file UIs.
@@ -67,10 +119,67 @@ abstract final class FileKit {
         'getStorageCapabilities',
         const {},
       );
-      return FileStorageCapabilities._(values ?? const {});
+      return FileStorageCapabilities._decode(values ?? const {});
     } on MissingPluginException {
-      return FileStorageCapabilities._(desktop.capabilities);
+      return FileStorageCapabilities._(local.capabilities);
     }
+  }
+
+  /// Maps a saved iOS Documents path into the same folder in the current
+  /// application container. Use only for paths owned by this app.
+  ///
+  /// Returns null for unrelated folders or paths with parent traversal.
+  /// Does not move files or check that the returned path exists.
+  static String? rebaseIosDocumentPath(
+    String savedPath, {
+    required String currentRoot,
+  }) {
+    final container = RegExp(
+      r'/Containers/Data/Application/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}/Documents(?=/|$)',
+      caseSensitive: false,
+    );
+    String? documents(String path) {
+      if (!p.posix.isAbsolute(path) ||
+          path.contains('\x00') ||
+          path.split('/').contains('..')) {
+        return null;
+      }
+      final match = container.firstMatch(path);
+      return match == null ? null : path.substring(0, match.end);
+    }
+
+    final old = documents(savedPath);
+    final current = documents(currentRoot);
+    if (old == null || current == null) return null;
+    final path = p.posix.normalize(current + savedPath.substring(old.length));
+    return p.posix.isWithin(currentRoot, path) ? path : null;
+  }
+
+  // A slow refresh must not restore a workspace after a subsequent removal.
+  static Future<void> _updates = Future<void>.value();
+
+  static Future<T> _enqueue<T>(Future<T> Function() update) {
+    final next = _updates.then((_) => update());
+    _updates = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
+
+  /// Refreshes Android shares from a complete snapshot of local workspaces.
+  ///
+  /// Drops missing directories, files and symbolic links, and numbers repeated
+  /// display names in input order. An empty result clears all previous shares.
+  /// Returns false without publishing when workspace sharing is unavailable.
+  /// Use [setSharedWorkspaces] to reject unavailable directories instead.
+  static Future<bool> syncSharedWorkspaces(
+    Iterable<FileWorkspace> workspaces, {
+    bool readOnly = false,
+  }) {
+    final snapshot = workspaces.toList(growable: false);
+    return _enqueue(() async {
+      if (!(await getStorageCapabilities()).canShareWorkspaces) return false;
+      await _publish(snapshot, readOnly: readOnly, refresh: true);
+      return true;
+    });
   }
 
   /// Publishes exactly [workspaces] under one Android file manager entry.
@@ -83,8 +192,20 @@ abstract final class FileKit {
   static Future<void> setSharedWorkspaces(
     List<FileWorkspace> workspaces, {
     bool readOnly = false,
+  }) {
+    final snapshot = workspaces.toList(growable: false);
+    return _enqueue(
+      () => _publish(snapshot, readOnly: readOnly, refresh: false),
+    );
+  }
+
+  static Future<void> _publish(
+    List<FileWorkspace> workspaces, {
+    required bool readOnly,
+    required bool refresh,
   }) async {
     final ids = <String>{};
+    final names = <String>{};
     final entries = <Map<String, String>>[];
     for (final workspace in workspaces) {
       final id = _nonEmpty(workspace.id, 'id');
@@ -105,7 +226,14 @@ abstract final class FileKit {
           'Expected an absolute local subdirectory',
         );
       }
-      entries.add({'id': id, 'name': name, 'path': path});
+      var label = name;
+      if (refresh) {
+        if (!await local.isDirectory(p.posix.normalize(path))) continue;
+        for (var n = 2; !names.add(label); n++) {
+          label = '$name ($n)';
+        }
+      }
+      entries.add({'id': id, 'name': label, 'path': path});
     }
     await invokeStorageMethod<void>('setSharedWorkspaces', {
       'workspaces': entries,
@@ -191,7 +319,7 @@ abstract final class FileKit {
       return await fileKitInvoke<bool>('openInFileManager', {'path': path}) ??
           false;
     } on MissingPluginException {
-      return desktop.openDirectory(path);
+      return local.openDirectory(path);
     }
   }
 

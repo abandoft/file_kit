@@ -11,9 +11,13 @@
     "deliveryWithInstall": true,
     "installationFree": false,
     "pages": "$profile:main_pages",
+    "shareFiles": "$profile:share_files",
     "abilities": [
       {
         "name": "EntryAbility",
+        "metadata": [
+          { "name": "com.abandoft.file_kit.share_files", "resource": "$profile:share_files" }
+        ],
         "srcEntry": "./ets/entryability/EntryAbility.ets",
         "description": "$string:EntryAbility_desc",
         "icon": "$media:icon",

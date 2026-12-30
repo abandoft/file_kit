@@ -1,5 +1,5 @@
 group = 'com.abandoft.file_kit'
-version = '1.0.2'
+version = '1.0.3'
 buildscript {
     repositories { google(); mavenCentral() }
     dependencies { classpath 'com.android.tools.build:gradle:8.6.1' }

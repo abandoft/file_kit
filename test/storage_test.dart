@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:file_kit/file_kit.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,6 +43,151 @@ void main() {
     expect(caps.canShareWorkspaces, isFalse);
     expect(calls.single.method, 'getStorageCapabilities');
   });
+
+  test(
+    'OHOS reports only the declared system directory and access mode',
+    () async {
+      const files = '/data/storage/el2/base/files';
+      final profile =
+          jsonDecode(
+                await File(
+                  'example/ohos/entry/src/main/resources/base/profile/share_files.json',
+                ).readAsString(),
+              )
+              as Map;
+      final sharing = profile['share_files'] as Map;
+      Future<FileStorageCapabilities> query() {
+        replies['getStorageCapabilities'] = {
+          'ohosFilesDir': files,
+          'ohosSharingProfile': jsonEncode(profile),
+          'pickDirectory': true,
+        };
+        return FileKit.getStorageCapabilities();
+      }
+
+      final caps = await query();
+      expect(caps.sharedDocumentsPath, '$files/projects');
+      expect(caps.sharedDocumentsReadOnly, isFalse);
+      expect(caps.canShareWorkspaces, isFalse);
+      sharing['sharingOSPermission'] = 'r';
+      sharing['sharingOSSubpath'] = '/public';
+      final limited = await query();
+      expect(limited.sharedDocumentsPath, '$files/projects/public');
+      expect(limited.sharedDocumentsReadOnly, isTrue);
+
+      for (final suffix in ['../secret', '/..', '/x/y', '/', null]) {
+        sharing['sharingOSSubpath'] = suffix;
+        expect((await query()).sharedDocumentsPath, isNull);
+      }
+      sharing['sharingOSSubpath'] = '';
+      sharing['sharingOSPermission'] = 'r+w';
+      sharing['scopes'].first['permission'] = 'r';
+      expect((await query()).sharedDocumentsPath, isNull);
+      sharing['sharingOSPath'] = '/el2/base/files/other';
+      expect((await query()).sharedDocumentsPath, isNull);
+      sharing['sharingOSPath'] = '/el2/base/cache';
+      sharing['scopes'] = [
+        {'path': '/el2/base/cache', 'permission': 'r+w'},
+      ];
+      expect((await query()).sharedDocumentsPath, isNull);
+      replies['getStorageCapabilities'] = {
+        'ohosSharingProfile': '{',
+        'ohosFilesDir': files,
+        'pickDirectory': true,
+      };
+      final invalid = await FileKit.getStorageCapabilities();
+      expect(invalid.sharedDocumentsPath, isNull);
+      expect(invalid.canPickDirectory, isTrue);
+    },
+  );
+
+  test('iOS restores paths within the same Documents subtree only', () {
+    const base = '/private/var/mobile/Containers/Data/Application';
+    const old = '$base/00000000-0000-0000-0000-000000000001/Documents';
+    const current = '$base/00000000-0000-0000-0000-000000000002/Documents';
+    String? restore(String path) =>
+        FileKit.rebaseIosDocumentPath(path, currentRoot: '$current/projects');
+    expect(
+      restore('$old/projects/示例/Project A'),
+      '$current/projects/示例/Project A',
+    );
+    expect(restore('$current/projects/A'), '$current/projects/A');
+    for (final path in [
+      '$old/projects2/A',
+      '$old/projects/../projects/A',
+      '$old/other/A',
+      '$old/projects',
+      '/Documents/projects/A',
+      '/tmp/projects/A',
+      '/Containers/Data/Application/bad/Documents/projects/A',
+    ]) {
+      expect(restore(path), isNull, reason: path);
+    }
+  });
+
+  test('unsupported sync leaves shares alone', () async {
+    expect(await FileKit.syncSharedWorkspaces([]), isFalse);
+    expect(calls.single.method, 'getStorageCapabilities');
+  });
+
+  test(
+    'sync labels duplicate names and ignores absent roots and links',
+    () async {
+      replies['getStorageCapabilities'] = {'shareWorkspaces': true};
+      final root = await Directory.systemTemp.createTemp('file_kit_sync_');
+      addTearDown(() => root.delete(recursive: true));
+      FileWorkspace entry(String id, [String name = 'Demo']) =>
+          FileWorkspace(id: id, name: name, path: '${root.path}/$id');
+      for (final id in ['one', 'two', 'three']) {
+        await Directory(entry(id).path).create();
+      }
+      await File(entry('file').path).create();
+      if (!Platform.isWindows) {
+        await Link(entry('alias').path).create(entry('one').path);
+      }
+      final roots = [
+        entry('file'),
+        entry('one'),
+        entry('alias'),
+        entry('missing'),
+        entry('two', 'Demo (2)'),
+        entry('three'),
+      ];
+      final updating = FileKit.syncSharedWorkspaces(roots, readOnly: true);
+      roots.clear();
+      expect(await updating, isTrue);
+      final args = calls.last.arguments as Map;
+      expect(args['readOnly'], isTrue);
+      final published = (args['workspaces'] as List).cast<Map>();
+      expect(published.map((e) => e['name']), ['Demo', 'Demo (2)', 'Demo (3)']);
+      expect(published.map((e) => e['id']), ['one', 'two', 'three']);
+      await FileKit.syncSharedWorkspaces([entry('missing')]);
+      expect((calls.last.arguments as Map)['workspaces'], isEmpty);
+    },
+  );
+
+  test(
+    'a cleared share stays cleared after a refresh or failed update',
+    () async {
+      replies['getStorageCapabilities'] = {'shareWorkspaces': true};
+      final root = await Directory.systemTemp.createTemp('file_kit_queue_');
+      addTearDown(() => root.delete(recursive: true));
+      final valid = FileWorkspace(id: '1', name: 'Demo', path: root.path);
+      final sync = FileKit.syncSharedWorkspaces([valid]);
+      final rejected = expectLater(
+        FileKit.syncSharedWorkspaces([valid, valid]),
+        throwsArgumentError,
+      );
+      final clear = FileKit.setSharedWorkspaces([]);
+      await Future.wait<void>([sync.then((_) {}), rejected, clear]);
+      final updates = calls.where(
+        (call) => call.method == 'setSharedWorkspaces',
+      );
+      expect(updates, hasLength(2));
+      expect((updates.first.arguments as Map)['workspaces'], hasLength(1));
+      expect((updates.last.arguments as Map)['workspaces'], isEmpty);
+    },
+  );
 
   test(
     'publishing, listing and clearing use the same workspace representation',

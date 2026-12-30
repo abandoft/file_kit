@@ -1,0 +1,10 @@
+{
+  "share_files": {
+    "scopes": [
+      { "path": "/el2/base/files/projects", "permission": "r+w" }
+    ],
+    "sharingOSPath": "/el2/base/files/projects",
+    "sharingOSSubpath": "",
+    "sharingOSPermission": "r+w"
+  }
+}

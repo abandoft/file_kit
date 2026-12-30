@@ -7,6 +7,11 @@ Map<String, bool> get capabilities => {
   'openInFileManager': Platform.isLinux || Platform.isWindows,
 };
 
+/// Excludes links, missing roots and files from a refreshed workspace list.
+Future<bool> isDirectory(String path) async =>
+    await FileSystemEntity.type(path, followLinks: false) ==
+    FileSystemEntityType.directory;
+
 /// Opens a verified local directory without invoking a shell.
 Future<bool> openDirectory(String path) async {
   if ((!Platform.isLinux && !Platform.isWindows) ||

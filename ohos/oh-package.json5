@@ -1,6 +1,6 @@
 {
   "name": "file_kit",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Native file pickers, browser downloads and a Flutter workspace browser with selective ZIP import and export.",
   "license": "MIT",
   "main": "index.ets",

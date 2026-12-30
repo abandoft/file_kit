@@ -137,6 +137,8 @@ if ((await FileKit.getStorageCapabilities()).canShareWorkspaces) {
 
 Each call replaces the entire list. Use existing, distinct local directories that do not contain one another. Validation failures leave the old list intact. Start with read-only access. The default allows creating, editing, renaming and deleting items inside each workspace. The workspace root itself is protected. Coordinate external changes with open documents and keep private data outside these directories.
 
+Use `await FileKit.syncSharedWorkspaces(projects)` to refresh shares from a local project list. It skips missing folders, files and symbolic links, and adds numbers such as ` (2)` to duplicate names. An empty result clears all shares. The call returns `false` if sharing is unavailable. Both methods process updates in order.
+
 When picking or restoring a writable Android directory, the plugin checks whether the provider allows new files. Pass `writable: false` if you only need to read assets.
 
 Use `getSharedWorkspaces()` to inspect registrations and `setSharedWorkspaces([])` to clear them. The native provider can serve files before Flutter starts. Look for the app in the system picker and [SAF-compatible file managers](https://developer.android.com/guide/topics/providers/create-document-provider). A selected `content://` tree works in `FileWorkspace`. Publishing a root or passing it to a filesystem-only engine requires a real local path.
@@ -153,6 +155,32 @@ Add both booleans to the top-level dictionary in the host’s `ios/Runner/Info.p
 ```
 
 Read `caps.sharedDocumentsPath` to find the directory. It is `null` when sharing is disabled. Put public projects in subfolders and keep internal data in Application Support. Migration stays under host control. The plugin saves bookmarks for [user-selected folders](https://developer.apple.com/documentation/uikit/providing-access-to-directories). Sandboxed macOS apps also need `com.apple.security.files.bookmarks.app-scope` and the relevant user-selected file entitlement in both configurations.
+
+For absolute paths previously saved by your app, use `FileKit.rebaseIosDocumentPath(oldPath, currentRoot: projectsDir)` to locate the same item after a container change. Pass the current path to the projects folder under Documents. The method returns `null` for unrelated paths. Verify that the item exists before updating your records.
+
+### Sharing an application folder with the HarmonyOS file manager
+
+With file_kit 1.0.3 on HarmonyOS 26.0.0+ phones and tablets, use [the host sharing profile](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/share-app-file-configuration/) to expose a projects folder. The app and the system work on the same files. Uninstalling the app removes its files, so keep separate backups of important projects.
+
+1. Create `ohos/entry/src/main/resources/base/profile/share_files.json` with a dedicated folder.
+
+```json
+{
+  "share_files": {
+    "scopes": [
+      { "path": "/el2/base/files/projects", "permission": "r+w" }
+    ],
+    "sharingOSPath": "/el2/base/files/projects",
+    "sharingOSSubpath": "",
+    "sharingOSPermission": "r+w"
+  }
+}
+```
+
+2. In `ohos/entry/src/main/module.json5`, set `module.shareFiles` to `"$profile:share_files"`. Append `{ "name": "com.abandoft.file_kit.share_files", "resource": "$profile:share_files" }` to the launching UIAbility's `metadata` array. The OS uses the module setting. The plugin reads the same profile through the ability metadata. See the [example](example/ohos/entry/src/main/module.json5).
+3. Call `FileKit.getStorageCapabilities()`. Here `sharedDocumentsPath` points to the application's `filesDir/projects`. Use `Directory(path).create(recursive: true)` to create it on first use. Setting `sharingOSPermission` to `r` limits the system to reading and sets `sharedDocumentsReadOnly` to true.
+
+The plugin resolves declarations under `/el2/base/files`. The path is null on unsupported devices, with missing metadata or when the profile cannot be resolved. Visibility depends on the system file manager. Configuring `shareFiles` also restricts other file shares, so retain any additional scopes the host needs.
 
 ### OHOS public folders and cloud disk roots
 

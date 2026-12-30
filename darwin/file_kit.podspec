@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'file_kit'
-  s.version = '1.0.2'
+  s.version = '1.0.3'
   s.summary = 'System file and directory pickers for Flutter.'
   s.description = 'Native authorized document selection and streaming IO.'
   s.homepage = 'https://abandoft.com'

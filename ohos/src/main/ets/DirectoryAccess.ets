@@ -1,4 +1,6 @@
 import abilityAccessCtrl from '@ohos.abilityAccessCtrl';
+import bundleManager from '@ohos.bundle.bundleManager';
+import deviceInfo from '@ohos.deviceInfo';
 import common from '@ohos.app.ability.common';
 import preferences from '@ohos.data.preferences';
 import fs from '@ohos.file.fs';
@@ -32,6 +34,23 @@ async function cloudAvailable(): Promise<boolean> {
   } catch (_) {
     // Older SDKs and devices may have the core picker but no native cloud module.
     return false;
+  }
+}
+
+// The platform reads module.shareFiles. An explicit reference to the same
+// profile on the UIAbility lets the plugin inspect the declaration.
+async function addSharedDirectory(context: common.UIAbilityContext, caps: Map<string, Any>): Promise<void> {
+  if (deviceInfo.sdkApiVersion < 26 || !['phone', 'tablet'].includes(deviceInfo.deviceType)) { return; }
+  try {
+    const ability = context.abilityInfo;
+    const profiles = await bundleManager.getProfileByAbility(ability.moduleName, ability.name,
+      'com.abandoft.file_kit.share_files');
+    if (profiles.length === 1) {
+      caps.set('ohosSharingProfile', profiles[0]);
+      caps.set('ohosFilesDir', context.getApplicationContext().filesDir);
+    }
+  } catch (_) {
+    // Hosts without the optional metadata still support the other picker APIs.
   }
 }
 
@@ -161,6 +180,7 @@ export class DirectoryAccess {
       caps.set('pickDirectory', selection);
       caps.set('persistDirectory', selection && this.canPersist(context));
       caps.set('downloadDirectory', canIUse('SystemCapability.FileManagement.UserFileService'));
+      await addSharedDirectory(context, caps);
       caps.set('cloudDisk', await cloudAvailable());
       caps.set('openInFileManager', canIUse('SystemCapability.FileManagement.UserFileService'));
       return caps;
